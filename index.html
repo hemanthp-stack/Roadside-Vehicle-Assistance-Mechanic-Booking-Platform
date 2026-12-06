@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>RoadPulse Assist — On-Demand Roadside Assistance & Mechanic Booking</title>
+    <script>
+      (function () {
+        var isStaticPreview =
+          window.location.protocol === 'file:' ||
+          window.location.port === '5500' ||
+          window.location.port === '5501' ||
+          window.location.port === '5502';
+
+        var host = window.location.hostname || '127.0.0.1';
+        var appUrl = 'http://' + host + ':4000';
+
+        function renderFallback() {
+          if (window.__ROADPULSE_MOUNTED__) return;
+          var root = document.getElementById('root');
+          if (!root) return;
+          root.innerHTML =
+            '<div style="min-height:100vh;background:#020617;color:#f8fafc;display:flex;align-items:center;justify-content:center;padding:24px;font-family:system-ui,-apple-system,sans-serif;">' +
+            '<div style="max-width:520px;width:100%;background:#0f172a;border:1px solid #334155;border-radius:16px;padding:28px;box-shadow:0 20px 50px rgba(0,0,0,0.45);">' +
+            '<div style="display:inline-block;background:#ea580c;color:#fff;font-size:11px;font-weight:700;padding:4px 10px;border-radius:999px;margin-bottom:12px;">RoadPulse Assist</div>' +
+            '<h1 style="margin:0 0 8px;font-size:20px;font-weight:800;">Start the Full-Stack Server to Open App</h1>' +
+            '<p style="margin:0 0 16px;font-size:13px;line-height:1.5;color:#cbd5e1;">VS Code Live Server (port ' +
+            (window.location.port || 'static') +
+            ') only serves static HTML and cannot compile React JSX or run the Node/SQLite API.</p>' +
+            '<div style="background:#020617;border:1px solid #1e293b;border-radius:10px;padding:12px;font-family:ui-monospace,monospace;font-size:12px;color:#38bdf8;margin-bottom:16px;">npm start</div>' +
+            '<div style="display:flex;gap:10px;flex-wrap:wrap;">' +
+            '<a href="' +
+            appUrl +
+            '" style="background:#ea580c;color:#fff;text-decoration:none;font-size:13px;font-weight:700;padding:10px 16px;border-radius:10px;">Open Live App (' +
+            appUrl +
+            ')</a>' +
+            '<button onclick="location.reload()" style="background:#1e293b;color:#e2e8f0;border:1px solid #334155;font-size:13px;font-weight:600;padding:10px 16px;border-radius:10px;cursor:pointer;">Retry Connection</button>' +
+            '</div>' +
+            '<p id="rp-status" style="margin:14px 0 0;font-size:12px;color:#94a3b8;">Checking ' +
+            appUrl +
+            '/api/health...</p>' +
+            '</div></div>';
+
+          function tryRedirect() {
+            fetch(appUrl + '/api/health')
+              .then(function (r) {
+                if (r.ok) {
+                  window.location.replace(appUrl + '/');
+                }
+              })
+              .catch(function () {
+                var el = document.getElementById('rp-status');
+                if (el) el.textContent = 'Waiting for server on ' + appUrl + ' (run `npm start` in terminal)...';
+              });
+          }
+          tryRedirect();
+          setInterval(tryRedirect, 2000);
+        }
+
+        if (isStaticPreview) {
+          fetch(appUrl + '/api/health')
+            .then(function (r) {
+              if (r.ok) {
+                window.location.replace(appUrl + '/');
+              } else {
+                window.addEventListener('DOMContentLoaded', renderFallback);
+              }
+            })
+            .catch(function () {
+              window.addEventListener('DOMContentLoaded', renderFallback);
+            });
+        } else {
+          window.addEventListener('DOMContentLoaded', function () {
+            setTimeout(function () {
+              if (!window.__ROADPULSE_MOUNTED__) {
+                renderFallback();
+              }
+            }, 1500);
+          });
+        }
+      })();
+    </script>
+  </head>
+  <body class="bg-slate-50 text-slate-900 antialiased">
+    <div id="root"></div>
+    <script type="module" src="/src/main.jsx"></script>
+  </body>
+</html>

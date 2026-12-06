@@ -1,0 +1,30 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer utilities {
+  .tabular-nums {
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+/* Smooth animated movement for live mechanic marker in Leaflet */
+.leaflet-marker-icon.roadpulse-smooth-marker {
+  transition: transform 1.15s linear;
+  will-change: transform;
+}
+
+/* Subtle fallback street grid behind map tiles if offline */
+.roadpulse-map-canvas {
+  background-color: #eef2f6;
+  background-image:
+    linear-gradient(to right, rgba(148, 163, 184, 0.16) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(148, 163, 184, 0.16) 1px, transparent 1px);
+  background-size: 28px 28px;
+}
+
+@media print {
+  .no-print {
+    display: none !important;
+  }
+}
