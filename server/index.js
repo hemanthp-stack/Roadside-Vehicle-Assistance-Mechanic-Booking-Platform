@@ -20,7 +20,12 @@ export async function createApp() {
   app.use(express.json());
 
   app.get('/api/health', (_req, res) => {
-    res.json({ status: 'ok', service: 'roadpulse-assist', timestamp: new Date().toISOString() });
+    res.json({
+      status: 'ok',
+      service: 'roadpulse-assist',
+      serverless: Boolean(process.env.VERCEL),
+      timestamp: new Date().toISOString(),
+    });
   });
 
   app.get('/api/stream', (req, res) => {
@@ -28,7 +33,11 @@ export async function createApp() {
     res.setHeader('Cache-Control', 'no-cache');
     res.setHeader('Connection', 'keep-alive');
     res.flushHeaders?.();
-    res.write(`event: connected\ndata: ${JSON.stringify({ ok: true })}\n\n`);
+    res.write(`event: connected\ndata: ${JSON.stringify({ ok: true, serverless: Boolean(process.env.VERCEL) })}\n\n`);
+    if (process.env.VERCEL) {
+      res.end();
+      return;
+    }
     addSseClient(res);
   });
 
@@ -39,9 +48,9 @@ export async function createApp() {
   app.use('/api/mechanic', mechanicRoutes);
   app.use('/api/admin', adminRoutes);
 
-  // Serve built frontend in production or when dist/ exists
+  // Serve built frontend in non-serverless production mode when dist/ exists
   const distDir = path.resolve(process.cwd(), 'dist');
-  if (fs.existsSync(distDir)) {
+  if (!process.env.VERCEL && fs.existsSync(distDir)) {
     app.use(express.static(distDir));
     app.get('*', (req, res, next) => {
       if (req.path.startsWith('/api')) return next();

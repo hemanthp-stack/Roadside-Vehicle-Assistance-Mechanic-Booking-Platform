@@ -214,7 +214,7 @@ export default function OwnerDashboard({ user, liveEvent, sseConnected }) {
 
   const handleAutoDispatch = async (requestId) => {
     try {
-      await apiFetch(`/requests/${requestId}/auto-dispatch`, {
+      const res = await apiFetch(`/requests/${requestId}/auto-dispatch`, {
         method: 'POST',
         body: { autoComplete: true },
       });
@@ -223,6 +223,25 @@ export default function OwnerDashboard({ user, liveEvent, sseConnected }) {
         text: 'Live partner dispatch started! Watch the truck move along the street map.',
       });
       await loadBaseData();
+
+      if (res.mode === 'client-driven') {
+        const stepLoop = async () => {
+          try {
+            const stepRes = await apiFetch(`/requests/${requestId}/simulate-step`, {
+              method: 'POST',
+              body: { advanceAll: true },
+            });
+            const updatedReq = stepRes.request;
+            setRequests((prev) => prev.map((r) => (r.id === updatedReq.id ? updatedReq : r)));
+            if (!['completed', 'cancelled'].includes(updatedReq.status)) {
+              setTimeout(stepLoop, 1300);
+            }
+          } catch {
+            // Stop loop if request finished or cancelled
+          }
+        };
+        setTimeout(stepLoop, 1100);
+      }
     } catch (err) {
       setFeedbackBanner({ type: 'error', text: err.message });
     }

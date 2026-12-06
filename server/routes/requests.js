@@ -240,10 +240,13 @@ router.post('/:id/accept', requireAuth, requireRole('mechanic'), async (req, res
 
   const updated = hydrateRequest(db, db.get(`${REQUEST_SELECT} WHERE sr.id = ?`, [row.id]));
   broadcastEvent('request_updated', { request: updated });
-  if (req.body?.autoStartRoute) {
+  if (req.body?.autoStartRoute && !process.env.VERCEL) {
     startLiveDispatchRunner(row.id, { autoComplete: Boolean(req.body?.autoComplete) });
   }
-  return res.json({ request: updated });
+  return res.json({
+    request: updated,
+    mode: process.env.VERCEL ? 'client-driven' : 'sse',
+  });
 });
 
 router.post('/:id/decline', requireAuth, requireRole('mechanic'), async (req, res) => {
@@ -336,7 +339,7 @@ router.patch('/:id/status', requireAuth, async (req, res) => {
 
   if (['completed', 'cancelled', 'arrived', 'in_progress'].includes(status)) {
     stopLiveDispatchRunner(row.id);
-  } else if (status === 'en_route' && req.body?.autoMove !== false) {
+  } else if (status === 'en_route' && req.body?.autoMove !== false && !process.env.VERCEL) {
     startLiveDispatchRunner(row.id, { autoComplete: false });
   }
   return res.json({ request: updated });
@@ -386,8 +389,11 @@ router.post('/:id/auto-dispatch', requireAuth, async (req, res) => {
 
   const updated = hydrateRequest(db, db.get(`${REQUEST_SELECT} WHERE sr.id = ?`, [row.id]));
   broadcastEvent('request_updated', { request: updated });
+  if (process.env.VERCEL) {
+    return res.json({ request: updated, started: true, mode: 'client-driven' });
+  }
   startLiveDispatchRunner(row.id, { autoComplete: req.body?.autoComplete !== false });
-  return res.json({ request: updated, started: true });
+  return res.json({ request: updated, started: true, mode: 'sse' });
 });
 
 router.patch('/:id/location', requireAuth, requireRole('mechanic', 'admin'), async (req, res) => {
@@ -423,6 +429,39 @@ router.post('/:id/simulate-step', requireAuth, async (req, res) => {
   const db = await getDb();
   const row = db.get('SELECT * FROM service_requests WHERE id = ?', [req.params.id]);
   if (!row) return res.status(404).json({ error: 'Request not found.' });
+
+  const advanceAll = Boolean(req.body?.advanceAll);
+
+  if (advanceAll && row.status === 'arrived') {
+    db.run(`UPDATE service_requests SET status = 'in_progress' WHERE id = ?`, [row.id]);
+    db.run(
+      `INSERT INTO request_events (request_id, status, note, actor_role) VALUES (?, 'in_progress', 'On-site inspection and roadside repair in progress', 'mechanic')`,
+      [row.id]
+    );
+    const updated = hydrateRequest(db, db.get(`${REQUEST_SELECT} WHERE sr.id = ?`, [row.id]));
+    broadcastEvent('request_updated', { request: updated });
+    return res.json({ request: updated });
+  }
+
+  if (advanceAll && row.status === 'in_progress') {
+    const finalPrice = row.final_price || row.quoted_price;
+    db.run(
+      `UPDATE service_requests SET status = 'completed', completed_at = datetime('now'), final_price = ? WHERE id = ?`,
+      [finalPrice, row.id]
+    );
+    if (row.mechanic_id) {
+      db.run(`UPDATE mechanic_profiles SET total_jobs = total_jobs + 1 WHERE id = ?`, [row.mechanic_id]);
+    }
+    db.run(`UPDATE payments SET status = 'settled_offline', amount = ? WHERE request_id = ?`, [finalPrice, row.id]);
+    db.run(
+      `INSERT INTO request_events (request_id, status, note, actor_role) VALUES (?, 'completed', 'Service completed and settled on-site (Phase 1)', 'mechanic')`,
+      [row.id]
+    );
+    const updated = hydrateRequest(db, db.get(`${REQUEST_SELECT} WHERE sr.id = ?`, [row.id]));
+    broadcastEvent('request_updated', { request: updated });
+    return res.json({ request: updated });
+  }
+
   if (!['accepted', 'en_route'].includes(row.status)) {
     return res.status(400).json({ error: 'Simulation step only applies while mechanic is accepted or en route.' });
   }

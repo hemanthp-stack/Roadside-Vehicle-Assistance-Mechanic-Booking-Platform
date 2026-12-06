@@ -1,18 +1,23 @@
 import fs from 'fs';
+import os from 'os';
 import path from 'path';
+import { createRequire } from 'node:module';
 import initSqlJs from 'sql.js';
 import bcrypt from 'bcryptjs';
 
+const require = createRequire(import.meta.url);
 const DATA_DIR = path.resolve(process.cwd(), 'data');
 
 function getDbFile() {
-  return process.env.DB_PATH || path.join(DATA_DIR, 'roadpulse.sqlite');
+  if (process.env.DB_PATH) return process.env.DB_PATH;
+  if (process.env.VERCEL) return path.join(os.tmpdir(), 'roadpulse.sqlite');
+  return path.join(DATA_DIR, 'roadpulse.sqlite');
 }
 
 let dbInstance = null;
 let persistTimer = null;
 
-function flushPersistDb(db) {
+function flushPersistDb(db, sync = false) {
   const dbFile = getDbFile();
   if (dbFile === ':memory:') return;
   const dir = path.dirname(dbFile);
@@ -20,16 +25,24 @@ function flushPersistDb(db) {
     fs.mkdirSync(dir, { recursive: true });
   }
   const binary = db.export();
-  fs.writeFile(dbFile, Buffer.from(binary), () => {});
+  if (sync) {
+    fs.writeFileSync(dbFile, Buffer.from(binary));
+  } else {
+    fs.writeFile(dbFile, Buffer.from(binary), () => {});
+  }
 }
 
 function persistDb(db) {
   const dbFile = getDbFile();
   if (dbFile === ':memory:') return;
+  if (process.env.VERCEL) {
+    flushPersistDb(db, true);
+    return;
+  }
   if (persistTimer) clearTimeout(persistTimer);
   persistTimer = setTimeout(() => {
     persistTimer = null;
-    flushPersistDb(db);
+    flushPersistDb(db, false);
   }, 450);
 }
 
@@ -83,7 +96,10 @@ export class DatabaseWrapper {
 export async function getDb() {
   if (dbInstance) return dbInstance;
 
-  const SQL = await initSqlJs();
+  const wasmPath = require.resolve('sql.js/dist/sql-wasm.wasm');
+  const SQL = await initSqlJs({
+    locateFile: () => wasmPath,
+  });
   const dbFile = getDbFile();
   let sqlDb;
   if (dbFile !== ':memory:' && fs.existsSync(dbFile)) {
@@ -96,7 +112,7 @@ export async function getDb() {
   const db = new DatabaseWrapper(sqlDb);
   initializeSchema(db);
   seedInitialData(db);
-  flushPersistDb(sqlDb);
+  flushPersistDb(sqlDb, true);
   dbInstance = db;
   return dbInstance;
 }

@@ -46,6 +46,7 @@ function AppContent() {
   const [checkingAuth, setCheckingAuth] = useState(true);
   const [liveEvent, setLiveEvent] = useState(null);
   const [sseConnected, setSseConnected] = useState(false);
+  const [isServerless, setIsServerless] = useState(false);
 
   useEffect(() => {
     const token = getToken();
@@ -61,26 +62,41 @@ function AppContent() {
 
   useEffect(() => {
     if (!user) return undefined;
-    const es = new EventSource('/api/stream');
-    es.addEventListener('connected', () => setSseConnected(true));
-    let seq = 0;
-    const handleEvent = (type) => (ev) => {
-      try {
-        const payload = JSON.parse(ev.data);
-        seq += 1;
-        setLiveEvent({ seq, type, payload });
-      } catch {
-        // Ignore malformed event
-      }
-    };
-    es.addEventListener('request_created', handleEvent('request_created'));
-    es.addEventListener('request_updated', handleEvent('request_updated'));
-    es.addEventListener('location_updated', handleEvent('location_updated'));
-    es.addEventListener('partner_verified', handleEvent('partner_verified'));
-    es.addEventListener('dispute_updated', handleEvent('dispute_updated'));
-    es.onerror = () => setSseConnected(false);
+    let es = null;
+    let cancelled = false;
+
+    apiFetch('/health', { token: null })
+      .then((health) => {
+        if (cancelled) return;
+        if (health?.serverless) {
+          setIsServerless(true);
+          setSseConnected(true);
+          return;
+        }
+        es = new EventSource('/api/stream');
+        es.addEventListener('connected', () => setSseConnected(true));
+        let seq = 0;
+        const handleEvent = (type) => (ev) => {
+          try {
+            const payload = JSON.parse(ev.data);
+            seq += 1;
+            setLiveEvent({ seq, type, payload });
+          } catch {
+            // Ignore malformed event
+          }
+        };
+        es.addEventListener('request_created', handleEvent('request_created'));
+        es.addEventListener('request_updated', handleEvent('request_updated'));
+        es.addEventListener('location_updated', handleEvent('location_updated'));
+        es.addEventListener('partner_verified', handleEvent('partner_verified'));
+        es.addEventListener('dispute_updated', handleEvent('dispute_updated'));
+        es.onerror = () => setSseConnected(false);
+      })
+      .catch(() => setSseConnected(false));
+
     return () => {
-      es.close();
+      cancelled = true;
+      if (es) es.close();
       setSseConnected(false);
     };
   }, [user]);
@@ -173,7 +189,7 @@ function AppContent() {
               }`}
             >
               <Radio className="w-3 h-3" />
-              {sseConnected ? 'Live Telemetry' : 'Syncing...'}
+              {isServerless ? 'Cloud Live Sync' : sseConnected ? 'Live Telemetry' : 'Syncing...'}
             </span>
             <button
               type="button"

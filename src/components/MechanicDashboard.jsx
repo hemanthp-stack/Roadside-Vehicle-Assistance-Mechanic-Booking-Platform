@@ -94,12 +94,28 @@ export default function MechanicDashboard({ liveEvent, sseConnected }) {
 
   const handleAccept = async (id) => {
     try {
-      await apiFetch(`/requests/${id}/accept`, {
+      const res = await apiFetch(`/requests/${id}/accept`, {
         method: 'POST',
         body: { autoStartRoute: true },
       });
       setBanner({ type: 'success', text: 'Job accepted! Partner unit is now en route on the live map.' });
       await loadData();
+
+      if (res.mode === 'client-driven') {
+        const driveLoop = async () => {
+          try {
+            const stepRes = await apiFetch(`/requests/${id}/simulate-step`, { method: 'POST' });
+            const updatedReq = stepRes.request;
+            setRequests((prev) => prev.map((r) => (r.id === updatedReq.id ? updatedReq : r)));
+            if (['accepted', 'en_route'].includes(updatedReq.status)) {
+              setTimeout(driveLoop, 1300);
+            }
+          } catch {
+            // Stop loop once arrived
+          }
+        };
+        setTimeout(driveLoop, 1100);
+      }
     } catch (err) {
       setBanner({ type: 'error', text: err.message });
     }

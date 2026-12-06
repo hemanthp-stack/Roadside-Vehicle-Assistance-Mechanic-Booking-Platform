@@ -118,10 +118,22 @@ router.post('/login', async (req, res) => {
 
 router.get('/me', requireAuth, async (req, res) => {
   const db = await getDb();
-  const user = db.get(
+  let user = db.get(
     'SELECT id, name, email, phone, role, is_active, created_at FROM users WHERE id = ?',
     [req.user.id]
   );
+  // If a newly registered user hits a cold serverless container, re-hydrate from verified JWT
+  if (!user && req.user.email) {
+    const placeholderHash = bcrypt.hashSync(String(req.user.id), 6);
+    db.run(
+      `INSERT OR IGNORE INTO users (id, name, email, phone, password_hash, role) VALUES (?, ?, ?, ?, ?, ?)`,
+      [req.user.id, req.user.name || 'User', req.user.email, '+91 90000 00000', placeholderHash, req.user.role || 'owner']
+    );
+    user = db.get(
+      'SELECT id, name, email, phone, role, is_active, created_at FROM users WHERE id = ?',
+      [req.user.id]
+    );
+  }
   if (!user) return res.status(404).json({ error: 'User not found.' });
   let mechanicProfile = null;
   if (user.role === 'mechanic') {

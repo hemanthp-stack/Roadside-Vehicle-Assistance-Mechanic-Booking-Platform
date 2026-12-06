@@ -253,6 +253,11 @@ export default function AuthView({ onAuthSuccess }) {
                 placeholder="owner@roadpulse.demo"
                 className="w-full px-3 py-2 rounded-xl border border-slate-300 text-sm focus:outline-none focus:ring-2 focus:ring-orange-500"
               />
+              {mode === 'login' && (
+                <p className="text-[11px] text-slate-500 mt-1">
+                  Demo emails end in <span className="font-mono">@roadpulse.demo</span> (or sign in with an account you registered).
+                </p>
+              )}
             </div>
 
             <div>
